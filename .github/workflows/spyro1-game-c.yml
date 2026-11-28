@@ -72,19 +72,33 @@ jobs:
           zip="$(ls *.zip | head -1)"; echo "using: $zip"
           unzip -o -q "$zip"
           ls -la
-          # The CD image is a raw bin/cue. bchunk turns the data track into
-          # an ISO; 7z then reads the files out of it.
-          for cue in *.cue; do
-            [ -e "$cue" ] || continue
-            bin="${cue%.cue}.bin"; [ -e "$bin" ] || bin="$(ls *.bin | head -1)"
-            bchunk "$bin" "$cue" track
-          done
-          ls -la
+          # The zip holds one .bin per track (a multi-file cue), so bchunk
+          # (single-bin only) can't be used. Track 1 is the data track in raw
+          # MODE2/2352 sectors: strip the 24-byte sector header to get the
+          # 2048-byte user data, which is an ISO 9660 image 7z can read.
+          data_bin="$(ls -- *'(Track 1).bin' | head -1)"
+          echo "data track: $data_bin ($(stat -c %s "$data_bin") bytes)"
+          python3 - "$data_bin" track01.iso <<'PY'
+          import sys
+          src, dst = sys.argv[1], sys.argv[2]
+          SEC, OFF, USER = 2352, 24, 2048
+          n = 0
+          with open(src, 'rb') as f, open(dst, 'wb') as o:
+              while True:
+                  b = f.read(SEC * 4096)
+                  if not b:
+                      break
+                  if len(b) % SEC:
+                      print('warning: size not a multiple of 2352', len(b) % SEC)
+                  for i in range(0, len(b) - SEC + 1, SEC):
+                      o.write(b[i + OFF:i + OFF + USER]); n += 1
+          print('sectors:', n)
+          PY
+          ls -la track01.iso
+          7z l track01.iso | head -30
           mkdir -p extracted
-          for iso in track*.iso; do
-            [ -e "$iso" ] || continue
-            7z x -y -oextracted "$iso" >/dev/null || true
-          done
+          7z x -y -oextracted track01.iso >/dev/null
+          find extracted -maxdepth 2 | head -40
           # Some SDK CDs hold the headers inside a nested archive.
           find extracted -type f \( -iname '*.zip' -o -iname '*.7z' -o -iname '*.lzh' \) | head -20
           echo "--- where is libgpu.h?"
