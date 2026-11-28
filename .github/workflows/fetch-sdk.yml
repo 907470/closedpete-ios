@@ -1,0 +1,75 @@
+name: Fetch PSYQ SDK into a private release
+
+# Downloads the PSYQ SDK files from archive.org (item: ps1_sdks) on the runner
+# and attaches them to a release in THIS repository, so later build workflows
+# can pull them with the built-in token. Nothing is committed to git.
+#
+# The SDK is Sony proprietary software: this workflow refuses to run unless the
+# repository is private. Run it from the Actions tab (Run workflow).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag that holds the input files
+        default: inputs
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Refuse to run in a public repository
+        run: |
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          echo "private=$private"
+          [ "$private" = "true" ] || { echo "::error::This repository is public. Not fetching proprietary files."; exit 1; }
+
+      - name: Resolve file names from the archive.org item
+        run: |
+          curl -fsSL --retry 5 https://archive.org/metadata/ps1_sdks -o meta.json
+          jq -r '.files[] | "\(.size)\t\(.name)"' meta.json > files.tsv
+          wc -l files.tsv
+          # PSYQ 4.0 runtime library CD, USA (Spyro 1 needs the 4.0 headers).
+          grep -P '\tProgrammer Tools - Run-time Library 4\.0 \(USA\)' files.tsv | cut -f2 > want-40.txt || true
+          # PSYQ 4.7 (Spyro 2).
+          grep -P '\tRuntime Library 4\.7\.zip$' files.tsv | cut -f2 > want-47.txt || true
+          echo "4.0 candidates:"; cat want-40.txt
+          echo "4.7 candidates:"; cat want-47.txt
+          [ "$(wc -l < want-40.txt)" -eq 1 ] || { echo "::error::expected exactly one 4.0 (USA) file"; grep -i '4\.0' files.tsv | head -20; exit 1; }
+          [ "$(wc -l < want-47.txt)" -eq 1 ] || { echo "::error::expected exactly one 4.7 file"; grep -i '4\.7' files.tsv | head -20; exit 1; }
+
+      - name: Download
+        run: |
+          mkdir -p dl
+          for list in want-40.txt want-47.txt; do
+            name="$(cat "$list")"
+            enc="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$name")"
+            echo "downloading: $name"
+            curl -fL --retry 8 --retry-delay 15 --retry-all-errors -C - \
+              -o "dl/$name" "https://archive.org/download/ps1_sdks/$enc"
+          done
+          ls -la dl
+          (cd dl && sha256sum *)
+
+      - name: Attach to a private pre-release
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "Build inputs (private)" \
+              --notes "Proprietary build inputs. Private repository only."
+          for f in dl/*; do
+            gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber
+          done
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | "\(.size)\t\(.name)"'
