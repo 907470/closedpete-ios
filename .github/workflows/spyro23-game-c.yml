@@ -70,8 +70,9 @@ jobs:
             unzip p7zip-full bchunk cmake ninja-build build-essential \
             binutils-mipsel-linux-gnu cpp-mipsel-linux-gnu gcc-mipsel-linux-gnu \
             binutils-mips-linux-gnu cpp-mips-linux-gnu gcc-mips-linux-gnu \
-            python3-pip python3-yaml python3-colorama python3-git python3-pandas
-          pip install --break-system-packages cxxfilt levenshtein watchdog || true
+            python3-pip python3-yaml python3-colorama python3-git python3-pandas python3-tomli
+          pip install --break-system-packages cxxfilt levenshtein watchdog tomli || true
+          python3 -c 'import tomli, yaml; print("tomli ok")'
 
       - name: Get the PSYQ 4.7 headers from the private release
         run: |
