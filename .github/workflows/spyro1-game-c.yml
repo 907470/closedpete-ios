@@ -59,6 +59,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             bchunk p7zip-full unzip cmake ninja-build build-essential \
             binutils-mipsel-linux-gnu cpp-mipsel-linux-gnu gcc-mipsel-linux-gnu \
+            binutils-mips-linux-gnu cpp-mips-linux-gnu gcc-mips-linux-gnu \
             python3-pip python3-yaml python3-colorama python3-git python3-pandas
           pip install --break-system-packages cxxfilt levenshtein watchdog || true
           python3 --version; cmake --version
