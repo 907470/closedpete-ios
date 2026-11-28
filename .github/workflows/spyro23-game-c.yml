@@ -1,0 +1,130 @@
+name: Spyro 2 / 3 - build decomp and regenerate game C
+
+# Same idea as the Spyro 1 workflow, for Spyro 2 and Spyro 3. Pulls the public
+# OpenPete iOS fork, installs PSYQ headers from the private `inputs` release,
+# builds the decomp, builds PSXRecomp and regenerates the game C. The result is
+# a private artifact. No disc image is used by these steps.
+#
+# Spyro 2 builds against the PSYQ 4.7 headers; Spyro 3 only includes one PSYQ
+# header (libgpu.h), taken from the same set.
+#
+# Refuses to run in a public repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      game:
+        description: Which game(s) to build
+        type: choice
+        options: [both, spyro-2, spyro-3]
+        default: both
+      openpete_ref:
+        description: Branch or tag of 907470/openpete to build
+        default: ios-port-oct
+        required: true
+      inputs_tag:
+        description: Release tag that holds the SDK files
+        default: inputs
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  game-c:
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJSON(inputs.game == 'both' && '["spyro-2","spyro-3"]' || format('["{0}"]', inputs.game)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GAME: ${{ matrix.game }}
+    steps:
+      - name: Refuse to run in a public repository
+        run: |
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          [ "$private" = "true" ] || { echo "::error::public repository"; exit 1; }
+
+      - name: Check out OpenPete (public iOS fork)
+        uses: actions/checkout@v4
+        with:
+          repository: 907470/openpete
+          ref: ${{ inputs.openpete_ref }}
+          submodules: false
+
+      - name: Decomp submodule (with maspsx)
+        run: |
+          git config core.hooksPath githooks
+          git submodule update --init --recursive --depth 1 -- "games/$GAME/$GAME"
+          git -C "games/$GAME/$GAME" submodule status
+
+      - name: Build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            unzip p7zip-full bchunk cmake ninja-build build-essential \
+            binutils-mipsel-linux-gnu cpp-mipsel-linux-gnu gcc-mipsel-linux-gnu \
+            binutils-mips-linux-gnu cpp-mips-linux-gnu gcc-mips-linux-gnu \
+            python3-pip python3-yaml python3-colorama python3-git python3-pandas
+          pip install --break-system-packages cxxfilt levenshtein watchdog || true
+
+      - name: Get the PSYQ 4.7 headers from the private release
+        run: |
+          mkdir -p sdk && cd sdk
+          gh release download "${{ inputs.inputs_tag }}" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*4.7*'
+          ls -la
+          unzip -o -q *4.7*.zip
+          find . -maxdepth 3 | head -40
+          echo "--- where is libgpu.h?"
+          find . -iname 'libgpu.h' | head
+
+      - name: Install headers into the decomp
+        run: |
+          hdr="$(find sdk -iname 'libgpu.h' | head -1)"
+          [ -n "$hdr" ] || { echo "::error::libgpu.h not found in the 4.7 zip; see the listing above"; exit 1; }
+          src="$(dirname "$hdr")"
+          echo "header dir: $src"
+          dst="games/$GAME/$GAME/psyq/include"
+          mkdir -p "$dst"
+          cp -R "$src"/. "$dst"/
+          ls "$dst" | head -30
+
+      - name: Build the decomp
+        working-directory: games/${{ matrix.game }}/${{ matrix.game }}
+        run: |
+          if [ "$GAME" = spyro-3 ]; then
+            python3 ./build_multiproc.py 2>&1 | tail -80
+          else
+            make all -j"$(nproc)" 2>&1 | tail -80
+          fi
+          ls -la build build/wad | head -30
+
+      - name: Build PSXRecomp
+        run: |
+          cmake -S third_party/psxrecomp/recompiler -B third_party/psxrecomp/build \
+            -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build third_party/psxrecomp/build -j
+
+      - name: Regenerate the recompiled game C
+        run: |
+          bash scripts/regen-recomp.sh 2>&1 | tail -80
+          bash scripts/regen-manifest.sh 2>&1 | tail -40
+          find "games/$GAME/generated" -type f | wc -l
+          du -sh "games/$GAME/generated"
+
+      - name: Upload the generated C (private artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.game }}-generated
+          retention-days: 3
+          path: |
+            games/${{ matrix.game }}/generated
+            games/${{ matrix.game }}/manifest
+            games/${{ matrix.game }}/${{ matrix.game }}/build/psx.map
+          if-no-files-found: error
