@@ -81,7 +81,12 @@ jobs:
           fi
           [ -n "$id" ] || { echo "::error::no successful game-C run found"; exit 1; }
           echo "using run $id"
-          gh run download "$id" --repo "$GITHUB_REPOSITORY" --name spyro1-generated --dir games/spyro-1
+          # Download beside the checkout, then copy over it: gh refuses to
+          # extract onto files that already exist (the manifest/ tree does).
+          rm -rf "$RUNNER_TEMP/gen" && mkdir -p "$RUNNER_TEMP/gen"
+          gh run download "$id" --repo "$GITHUB_REPOSITORY" --name spyro1-generated --dir "$RUNNER_TEMP/gen"
+          ls "$RUNNER_TEMP/gen"
+          cp -R "$RUNNER_TEMP/gen/." games/spyro-1/
           ls games/spyro-1/generated | head -40
           ls games/spyro-1/generated | wc -l
 
