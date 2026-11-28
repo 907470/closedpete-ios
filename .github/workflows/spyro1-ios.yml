@@ -105,6 +105,27 @@ jobs:
           cmake --build build/ios-arm64 --config Release --target openpete-spyro1 -- \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
 
+      - name: Package unsigned .ipa
+        run: |
+          APP="$(find build/ios-arm64 -type d -name 'openpete-spyro1.app' -path '*Release-iphoneos*' | head -1 || true)"
+          [ -n "$APP" ] || { echo "::error::no openpete-spyro1.app found"; exit 1; }
+          echo "app: $APP"
+          ls -la "$APP" "$APP/Frameworks" || true
+          /usr/libexec/PlistBuddy -c "Print" "$APP/Info.plist" | head -30
+          rm -rf ipa && mkdir -p ipa/Payload
+          cp -R "$APP" ipa/Payload/
+          # Unsigned on purpose: SideStore / LiveContainer re-sign on install.
+          (cd ipa && zip -qry ../OpenPeteSpyro1-unsigned.ipa Payload)
+          ls -la OpenPeteSpyro1-unsigned.ipa
+
+      - name: Upload the unsigned .ipa (private artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: spyro1-ios-ipa
+          path: OpenPeteSpyro1-unsigned.ipa
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
