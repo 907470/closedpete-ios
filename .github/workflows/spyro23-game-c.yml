@@ -43,6 +43,7 @@ jobs:
         shell: bash -eo pipefail {0}
     env:
       GH_TOKEN: ${{ github.token }}
+      OPENPETE_LIBCLANG: /usr/lib/x86_64-linux-gnu/libclang-14.so.1
       GAME: ${{ matrix.game }}
     steps:
       - name: Refuse to run in a public repository
@@ -70,9 +71,12 @@ jobs:
             unzip p7zip-full bchunk cmake ninja-build build-essential \
             binutils-mipsel-linux-gnu cpp-mipsel-linux-gnu gcc-mipsel-linux-gnu \
             binutils-mips-linux-gnu cpp-mips-linux-gnu gcc-mips-linux-gnu \
-            python3-pip python3-yaml python3-colorama python3-git python3-pandas python3-tomli
+            python3-pip python3-yaml python3-colorama python3-git python3-pandas python3-tomli \
+            clang-14 libclang1-14 python3-clang-14
           pip install --break-system-packages cxxfilt levenshtein watchdog tomli || true
           python3 -c 'import tomli, yaml; print("tomli ok")'
+          ls /usr/lib/x86_64-linux-gnu/libclang-14.so* /usr/lib/llvm-14/lib/libclang* 2>&1 | head -5 || true
+          python3 -c 'import clang.cindex; print("clang bindings ok")'
 
       - name: Get the PSYQ 4.7 headers from the private release
         run: |

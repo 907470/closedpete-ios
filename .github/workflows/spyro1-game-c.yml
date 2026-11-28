@@ -34,6 +34,7 @@ jobs:
         shell: bash -eo pipefail {0}
     env:
       GH_TOKEN: ${{ github.token }}
+      OPENPETE_LIBCLANG: /usr/lib/x86_64-linux-gnu/libclang-14.so.1
     steps:
       - name: Refuse to run in a public repository
         run: |
@@ -60,9 +61,12 @@ jobs:
             bchunk p7zip-full unzip cmake ninja-build build-essential \
             binutils-mipsel-linux-gnu cpp-mipsel-linux-gnu gcc-mipsel-linux-gnu \
             binutils-mips-linux-gnu cpp-mips-linux-gnu gcc-mips-linux-gnu \
-            python3-pip python3-yaml python3-colorama python3-git python3-pandas python3-tomli
+            python3-pip python3-yaml python3-colorama python3-git python3-pandas python3-tomli \
+            clang-14 libclang1-14 python3-clang-14
           pip install --break-system-packages cxxfilt levenshtein watchdog tomli || true
           python3 -c 'import tomli, yaml; print("tomli ok")'
+          ls /usr/lib/x86_64-linux-gnu/libclang-14.so* /usr/lib/llvm-14/lib/libclang* 2>&1 | head -5 || true
+          python3 -c 'import clang.cindex; print("clang bindings ok")'
           python3 --version; cmake --version
 
       - name: Get the PSYQ 4.0 headers from the private release
@@ -169,6 +173,10 @@ jobs:
 
       - name: Regenerate the recompiled game C
         run: |
+          # tools/rewrite/parser.py expects the decomp as a sibling folder
+          # named spyro-1 next to the OpenPete checkout.
+          ln -sfn "$GITHUB_WORKSPACE/games/spyro-1/spyro-1" "$(dirname "$GITHUB_WORKSPACE")/spyro-1"
+          ls "$(dirname "$GITHUB_WORKSPACE")/spyro-1/include" | head -3 || true
           GAME=spyro-1 bash scripts/regen-recomp.sh 2>&1 | tail -80
           GAME=spyro-1 bash scripts/regen-manifest.sh 2>&1 | tail -40
           find games/spyro-1/generated -type f | wc -l
