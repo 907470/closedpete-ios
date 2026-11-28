@@ -189,7 +189,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: spyro1-generated
-          retention-days: 3
+          retention-days: 7
           path: |
             games/spyro-1/generated
             games/spyro-1/manifest

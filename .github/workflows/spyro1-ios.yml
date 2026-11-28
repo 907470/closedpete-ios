@@ -1,0 +1,111 @@
+name: Spyro 1 - build for iOS (arm64)
+
+# Stage 2. Takes the recompiled game C from the latest successful run of
+# "Spyro 1 - build decomp and regenerate game C" and builds the OpenPete
+# Spyro 1 executable for iOS arm64 on a macOS runner, fully recompiled and
+# statically linked (OPENPETE_SKIP_DECOMP=ON: the hybrid mode relies on GNU ld
+# --defsym, which Apple's linker does not have).
+#
+# No PSYQ SDK and no disc are used here. Refuses to run in a public repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      openpete_ref:
+        description: Branch or tag of 907470/openpete to build
+        default: ios-port-oct
+        required: true
+      generated_run_id:
+        description: Run id holding the spyro1-generated artifact (blank = latest successful)
+        default: ""
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OPENPETE_NO_COMMITS: "1"
+      MOLTENVK_VERSION: v1.4.2
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - name: Refuse to run in a public repository
+        run: |
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          [ "$private" = "true" ] || { echo "::error::public repository"; exit 1; }
+
+      - name: Check out OpenPete (public iOS fork)
+        uses: actions/checkout@v4
+        with:
+          repository: 907470/openpete
+          ref: ${{ inputs.openpete_ref }}
+          submodules: false
+
+      - name: Submodules (engine deps + the decomp's headers)
+        run: |
+          git config core.hooksPath githooks
+          git submodule update --init --depth 1 -- \
+            third_party/SDL third_party/glslang third_party/imgui \
+            third_party/PsyCross games/spyro-1/spyro-1
+          git submodule update --init --recursive --depth 1 -- third_party/PsyCross
+
+      - name: Host tools and Python
+        run: |
+          brew install cmake python glslang spirv-tools
+          PYBIN="$(brew --prefix python)/bin"
+          echo "$PYBIN" >> "$GITHUB_PATH"
+          /usr/bin/python3 -m pip install --user --quiet tomli || true
+          "$PYBIN/python3" -c "import tomllib; print('tomllib ok')"
+          xcodebuild -version
+
+      - name: MoltenVK iOS framework
+        run: |
+          mkdir -p mvk && cd mvk
+          gh release download "$MOLTENVK_VERSION" --repo KhronosGroup/MoltenVK --pattern '*ios*'
+          for t in *.tar; do tar xf "$t"; done
+          find . -path '*dynamic*ios-arm64/MoltenVK.framework' -type d | head -1
+
+      - name: Get the generated game C (private artifact)
+        run: |
+          id="${{ inputs.generated_run_id }}"
+          if [ -z "$id" ]; then
+            id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow spyro1-game-c.yml \
+                   --status success --limit 1 --json databaseId -q '.[0].databaseId')"
+          fi
+          [ -n "$id" ] || { echo "::error::no successful game-C run found"; exit 1; }
+          echo "using run $id"
+          gh run download "$id" --repo "$GITHUB_REPOSITORY" --name spyro1-generated --dir games/spyro-1
+          ls games/spyro-1/generated | head -40
+          ls games/spyro-1/generated | wc -l
+
+      - name: Configure (iOS arm64, Spyro 1)
+        run: |
+          MVK="$(find "$PWD/mvk" -path '*dynamic*ios-arm64/MoltenVK.framework' -type d | head -1)"
+          echo "MoltenVK framework: $MVK"
+          cmake --preset ios-arm64 \
+            -DOPENPETE_GAMES=spyro-1 \
+            -DOPENPETE_SKIP_DECOMP=ON \
+            -DOPENPETE_ROM_FREE_ICON=ON \
+            -DOPENPETE_MOLTENVK_FRAMEWORK="$MVK" 2>&1 | tee configure.log
+
+      - name: Build the Spyro 1 executable
+        run: |
+          cmake --build build/ios-arm64 --config Release --target openpete-spyro1 -- \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spyro1-ios-logs
+          path: |
+            configure.log
+            build.log
+          if-no-files-found: ignore
