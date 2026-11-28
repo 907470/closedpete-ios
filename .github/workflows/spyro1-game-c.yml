@@ -1,0 +1,137 @@
+name: Spyro 1 - build decomp and regenerate game C
+
+# Stage 1 of the private iOS build. Pulls the public OpenPete iOS fork, puts the
+# PSYQ 4.0 headers (from the private `inputs` release) where the Spyro 1
+# decompilation expects them, builds the decomp, builds PSXRecomp and
+# regenerates games/spyro-1/generated/*.c. The result is uploaded as a private
+# artifact for the iOS stage. No disc image is used: the Spyro 1 decomp build
+# reads none. The disc stays on your phone and is copied into the app's
+# Documents folder with the Files app.
+#
+# Refuses to run in a public repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      openpete_ref:
+        description: Branch or tag of 907470/openpete to build
+        default: ios-port-oct
+        required: true
+      inputs_tag:
+        description: Release tag that holds the SDK files
+        default: inputs
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  game-c:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Refuse to run in a public repository
+        run: |
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          [ "$private" = "true" ] || { echo "::error::public repository"; exit 1; }
+
+      - name: Check out OpenPete (public iOS fork)
+        uses: actions/checkout@v4
+        with:
+          repository: 907470/openpete
+          ref: ${{ inputs.openpete_ref }}
+          submodules: false
+
+      - name: Decomp submodule (with maspsx)
+        run: |
+          git config core.hooksPath githooks
+          git submodule update --init --recursive --depth 1 -- games/spyro-1/spyro-1
+          git -C games/spyro-1/spyro-1 submodule status
+
+      - name: Build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bchunk p7zip-full unzip cmake ninja-build build-essential \
+            binutils-mipsel-linux-gnu cpp-mipsel-linux-gnu gcc-mipsel-linux-gnu \
+            python3-pip python3-yaml python3-colorama python3-git python3-pandas
+          pip install --break-system-packages cxxfilt levenshtein watchdog || true
+          python3 --version; cmake --version
+
+      - name: Get the PSYQ 4.0 headers from the private release
+        run: |
+          mkdir -p sdk && cd sdk
+          gh release download "${{ inputs.inputs_tag }}" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*4.0*' --pattern '*Run-time*' || true
+          ls -la
+          zip="$(ls *.zip | head -1)"; echo "using: $zip"
+          unzip -o -q "$zip"
+          ls -la
+          # The CD image is a raw bin/cue. bchunk turns the data track into
+          # an ISO; 7z then reads the files out of it.
+          for cue in *.cue; do
+            [ -e "$cue" ] || continue
+            bin="${cue%.cue}.bin"; [ -e "$bin" ] || bin="$(ls *.bin | head -1)"
+            bchunk "$bin" "$cue" track
+          done
+          ls -la
+          mkdir -p extracted
+          for iso in track*.iso; do
+            [ -e "$iso" ] || continue
+            7z x -y -oextracted "$iso" >/dev/null || true
+          done
+          # Some SDK CDs hold the headers inside a nested archive.
+          find extracted -type f \( -iname '*.zip' -o -iname '*.7z' -o -iname '*.lzh' \) | head -20
+          echo "--- where is libgpu.h?"
+          find . -iname 'libgpu.h' | head
+
+      - name: Install headers into the decomp
+        run: |
+          hdr="$(find sdk -iname 'libgpu.h' | head -1)"
+          [ -n "$hdr" ] || { echo "::error::libgpu.h not found in the SDK image; see the listing above"; exit 1; }
+          src="$(dirname "$hdr")"
+          echo "header dir: $src"
+          dst=games/spyro-1/spyro-1/psyq/include
+          mkdir -p "$dst"
+          cp -R "$src"/. "$dst"/
+          ls "$dst" | head -30
+          # The decomp includes only these (it keeps PSYQ 4.0 libs disassembled).
+          for h in libgpu.h libgte.h libetc.h libapi.h libcd.h libspu.h libsnd.h libpad.h; do
+            [ -e "$dst/$h" ] && echo "have $h" || echo "missing $h"
+          done
+
+      - name: Build the decomp (matching build)
+        working-directory: games/spyro-1/spyro-1
+        run: |
+          make all -j"$(nproc)" 2>&1 | tail -80
+          ls -la build build/wad | head -40
+          sha1sum build/PSX.EXE; grep -i "psx.exe" sha256sum.txt | head -3 || true
+
+      - name: Build PSXRecomp
+        run: |
+          cmake -S third_party/psxrecomp/recompiler -B third_party/psxrecomp/build \
+            -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build third_party/psxrecomp/build -j
+
+      - name: Regenerate the recompiled game C
+        run: |
+          GAME=spyro-1 bash scripts/regen-recomp.sh 2>&1 | tail -80
+          GAME=spyro-1 bash scripts/regen-manifest.sh 2>&1 | tail -40
+          find games/spyro-1/generated -type f | wc -l
+          du -sh games/spyro-1/generated
+
+      - name: Upload the generated C (private artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: spyro1-generated
+          retention-days: 3
+          path: |
+            games/spyro-1/generated
+            games/spyro-1/manifest
+            games/spyro-1/spyro-1/build/psx.map
+          if-no-files-found: error
