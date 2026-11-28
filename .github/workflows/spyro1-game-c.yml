@@ -73,25 +73,29 @@ jobs:
           unzip -o -q "$zip"
           ls -la
           # The zip holds one .bin per track (a multi-file cue), so bchunk
-          # (single-bin only) can't be used. Track 1 is the data track in raw
-          # MODE2/2352 sectors: strip the 24-byte sector header to get the
-          # 2048-byte user data, which is an ISO 9660 image 7z can read.
-          data_bin="$(ls -- *'(Track 1).bin' | head -1)"
-          echo "data track: $data_bin ($(stat -c %s "$data_bin") bytes)"
-          python3 - "$data_bin" track01.iso <<'PY'
+          # (single-bin only) can't be used. The ISO 9660 volume runs on across
+          # all the tracks (the cue labels 2-8 as audio, but their sectors are
+          # the rest of the volume). Join every track in order and strip the
+          # 24-byte MODE2/2352 sector header from each sector to get the
+          # 2048-byte user data of one ISO image that 7z can read.
+          mapfile -t bins < <(ls -v -- *'(Track '*').bin')
+          printf 'track: %s\n' "${bins[@]}"
+          python3 - track01.iso "${bins[@]}" <<'PY'
           import sys
-          src, dst = sys.argv[1], sys.argv[2]
+          dst, srcs = sys.argv[1], sys.argv[2:]
           SEC, OFF, USER = 2352, 24, 2048
           n = 0
-          with open(src, 'rb') as f, open(dst, 'wb') as o:
-              while True:
-                  b = f.read(SEC * 4096)
-                  if not b:
-                      break
-                  if len(b) % SEC:
-                      print('warning: size not a multiple of 2352', len(b) % SEC)
-                  for i in range(0, len(b) - SEC + 1, SEC):
-                      o.write(b[i + OFF:i + OFF + USER]); n += 1
+          with open(dst, 'wb') as o:
+              for src in srcs:
+                  with open(src, 'rb') as f:
+                      while True:
+                          b = f.read(SEC * 4096)
+                          if not b:
+                              break
+                          if len(b) % SEC:
+                              print('warning: size not a multiple of 2352', src, len(b) % SEC)
+                          for i in range(0, len(b) - SEC + 1, SEC):
+                              o.write(b[i + OFF:i + OFF + USER]); n += 1
           print('sectors:', n)
           PY
           ls -la track01.iso
