@@ -52,6 +52,9 @@ jobs:
         run: |
           git config core.hooksPath githooks
           git submodule update --init --recursive --depth 1 -- games/spyro-1/spyro-1
+          # PsyCross provides the PSYQ function signatures the manifest tools read.
+          git submodule update --init --recursive --depth 1 -- third_party/PsyCross
+          ls third_party/PsyCross/include/psx | head -5 || true
           git -C games/spyro-1/spyro-1 submodule status
 
       - name: Build tools
