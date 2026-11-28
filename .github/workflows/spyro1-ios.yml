@@ -48,6 +48,11 @@ jobs:
           ref: ${{ inputs.openpete_ref }}
           submodules: false
 
+      - name: Check out this private repo (app icon)
+        uses: actions/checkout@v4
+        with:
+          path: closedpete
+
       - name: Submodules (engine deps + the decomp's headers)
         run: |
           git config core.hooksPath githooks
@@ -104,6 +109,31 @@ jobs:
         run: |
           cmake --build build/ios-arm64 --config Release --target openpete-spyro1 -- \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+
+      - name: Add the app icon (from this private repo)
+        run: |
+          APP="$(find build/ios-arm64 -type d -name 'openpete-spyro1.app' -path '*Release-iphoneos*' | head -1 || true)"
+          [ -n "$APP" ] || { echo "::error::no app"; exit 1; }
+          SRC="$GITHUB_WORKSPACE/closedpete/assets/icon-source.png"
+          [ -f "$SRC" ] || { echo "::error::icon source missing"; exit 1; }
+          for spec in "60 2" "60 3" "76 1" "76 2" "83.5 2"; do
+            set -- $spec
+            px="$(python3 -c "print(int(round($1*$2)))")"
+            name="AppIcon$1x$1"; [ "$2" = "1" ] || name="$name@${2}x"
+            sips -z "$px" "$px" "$SRC" --out "$APP/$name.png" >/dev/null
+          done
+          P="$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons dict" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon dict" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName string AppIcon" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles array" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles:0 string AppIcon60x60" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad dict" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon dict" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles array" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles:0 string AppIcon76x76" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles:1 string AppIcon83.5x83.5" "$P"
+          ls "$APP" | grep -i appicon
 
       - name: Package unsigned .ipa
         run: |
