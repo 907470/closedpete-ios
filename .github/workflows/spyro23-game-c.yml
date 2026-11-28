@@ -80,21 +80,19 @@ jobs:
             --pattern '*4.7*'
           ls -la
           unzip -o -q *4.7*.zip
-          find . -maxdepth 3 | head -40
+          find . -maxdepth 3 | head -40 || true
           echo "--- where is libgpu.h?"
-          find . -iname 'libgpu.h' | head
-
+          find . -iname 'libgpu.h' | head || true
       - name: Install headers into the decomp
         run: |
-          hdr="$(find sdk -iname 'libgpu.h' | head -1)"
+          hdr="$(find sdk -iname 'libgpu.h' | head -1 || true)"
           [ -n "$hdr" ] || { echo "::error::libgpu.h not found in the 4.7 zip; see the listing above"; exit 1; }
           src="$(dirname "$hdr")"
           echo "header dir: $src"
           dst="games/$GAME/$GAME/psyq/include"
           mkdir -p "$dst"
           cp -R "$src"/. "$dst"/
-          ls "$dst" | head -30
-
+          ls "$dst" | head -30 || true
       - name: Build the decomp
         working-directory: games/${{ matrix.game }}/${{ matrix.game }}
         run: |
@@ -103,8 +101,7 @@ jobs:
           else
             make all -j"$(nproc)" 2>&1 | tail -80
           fi
-          ls -la build build/wad | head -30
-
+          ls -la build build/wad | head -30 || true
       - name: Build PSXRecomp
         run: |
           cmake -S third_party/psxrecomp/recompiler -B third_party/psxrecomp/build \

@@ -69,7 +69,7 @@ jobs:
           gh release download "${{ inputs.inputs_tag }}" --repo "$GITHUB_REPOSITORY" \
             --pattern '*4.0*' --pattern '*Run-time*' || true
           ls -la
-          zip="$(ls *.zip | head -1)"; echo "using: $zip"
+          zip="$(ls *.zip | head -1 || true)"; echo "using: $zip"
           unzip -o -q "$zip"
           ls -la
           # The zip holds one .bin per track (a multi-file cue), so bchunk
@@ -99,25 +99,24 @@ jobs:
           print('sectors:', n)
           PY
           ls -la track01.iso
-          7z l track01.iso | head -30
+          7z l track01.iso | head -30 || true
           mkdir -p extracted
           7z x -y -oextracted track01.iso >/dev/null
-          find extracted -maxdepth 2 | head -40
+          find extracted -maxdepth 3 -type d | sort | sed -n 1,80p
           # Some SDK CDs hold the headers inside a nested archive.
-          find extracted -type f \( -iname '*.zip' -o -iname '*.7z' -o -iname '*.lzh' \) | head -20
+          find extracted -type f \( -iname '*.zip' -o -iname '*.7z' -o -iname '*.lzh' \) | head -20 || true
           echo "--- where is libgpu.h?"
-          find . -iname 'libgpu.h' | head
-
+          find . -iname 'libgpu.h' | head || true
       - name: Install headers into the decomp
         run: |
-          hdr="$(find sdk -iname 'libgpu.h' | head -1)"
+          hdr="$(find sdk -iname 'libgpu.h' | head -1 || true)"
           [ -n "$hdr" ] || { echo "::error::libgpu.h not found in the SDK image; see the listing above"; exit 1; }
           src="$(dirname "$hdr")"
           echo "header dir: $src"
           dst=games/spyro-1/spyro-1/psyq/include
           mkdir -p "$dst"
           cp -R "$src"/. "$dst"/
-          ls "$dst" | head -30
+          ls "$dst" | head -30 || true
           # The decomp includes only these (it keeps PSYQ 4.0 libs disassembled).
           for h in libgpu.h libgte.h libetc.h libapi.h libcd.h libspu.h libsnd.h libpad.h; do
             [ -e "$dst/$h" ] && echo "have $h" || echo "missing $h"
@@ -127,7 +126,7 @@ jobs:
         working-directory: games/spyro-1/spyro-1
         run: |
           make all -j"$(nproc)" 2>&1 | tail -80
-          ls -la build build/wad | head -40
+          ls -la build build/wad | head -40 || true
           sha1sum build/PSX.EXE; grep -i "psx.exe" sha256sum.txt | head -3 || true
 
       - name: Build PSXRecomp
