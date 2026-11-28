@@ -92,6 +92,12 @@ jobs:
           dst="games/$GAME/$GAME/psyq/include"
           mkdir -p "$dst"
           cp -R "$src"/. "$dst"/
+          # The disc is ISO 9660 (upper-case names); the decomp includes
+          # lower-case paths such as <sys/types.h>, and Linux is case-sensitive.
+          find "$dst" -depth -name '*[A-Z]*' -print0 | while IFS= read -r -d '' p; do
+            b="$(basename "$p")"; lb="$(printf '%s' "$b" | tr 'A-Z' 'a-z')"
+            mv -n "$p" "$(dirname "$p")/$lb"
+          done
           ls "$dst" | head -30 || true
       - name: Build the decomp
         working-directory: games/${{ matrix.game }}/${{ matrix.game }}

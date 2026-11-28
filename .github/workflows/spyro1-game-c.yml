@@ -117,6 +117,12 @@ jobs:
           dst=games/spyro-1/spyro-1/psyq/include
           mkdir -p "$dst"
           cp -R "$src"/. "$dst"/
+          # The disc is ISO 9660 (upper-case names); the decomp includes
+          # lower-case paths such as <sys/types.h>, and Linux is case-sensitive.
+          find "$dst" -depth -name '*[A-Z]*' -print0 | while IFS= read -r -d '' p; do
+            b="$(basename "$p")"; lb="$(printf '%s' "$b" | tr 'A-Z' 'a-z')"
+            mv -n "$p" "$(dirname "$p")/$lb"
+          done
           ls "$dst" | head -30 || true
           # The decomp includes only these (it keeps PSYQ 4.0 libs disassembled).
           for h in libgpu.h libgte.h libetc.h libapi.h libcd.h libspu.h libsnd.h libpad.h; do
