@@ -129,7 +129,7 @@ jobs:
           # lower-case paths such as <sys/types.h>, and Linux is case-sensitive.
           find "$dst" -depth -name '*[A-Z]*' -print0 | while IFS= read -r -d '' p; do
             b="$(basename "$p")"; lb="$(printf '%s' "$b" | tr 'A-Z' 'a-z')"
-            mv -n "$p" "$(dirname "$p")/$lb"
+            mv -n "$p" "$(dirname "$p")/$lb" || true
           done
           ls "$dst" | head -30 || true
           # The decomp includes only these (it keeps PSYQ 4.0 libs disassembled).
@@ -153,7 +153,7 @@ jobs:
           cp -R "$(dirname "$hdr47")"/. inc47/
           find inc47 -depth -name '*[A-Z]*' -print0 | while IFS= read -r -d '' p; do
             b="$(basename "$p")"; lb="$(printf '%s' "$b" | tr 'A-Z' 'a-z')"
-            mv -n "$p" "$(dirname "$p")/$lb"
+            mv -n "$p" "$(dirname "$p")/$lb" || true
           done
           cp -Rn inc47/. "$dst"/
           for h in libgpu.h libgte.h libetc.h libapi.h libcd.h libspu.h libsnd.h libpad.h sys/types.h; do
