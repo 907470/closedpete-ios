@@ -129,6 +129,30 @@ jobs:
             [ -e "$dst/$h" ] && echo "have $h" || echo "missing $h"
           done
 
+      - name: Fill in headers the 4.0 SDK lacks (libpad.h, libapi.h) from 4.7
+        run: |
+          # 4.0 stays the base; only files that are missing are added (cp -n),
+          # so no 4.0 header is replaced by a newer one.
+          dst=games/spyro-1/spyro-1/psyq/include
+          mkdir -p sdk47 && cd sdk47
+          gh release download "${{ inputs.inputs_tag }}" --repo "$GITHUB_REPOSITORY" --pattern '*4.7*'
+          unzip -o -q ./*4.7*.zip
+          cd ..
+          hdr47="$(find sdk47 -iname 'libpad.h' | head -1 || true)"
+          [ -n "$hdr47" ] || { echo "::error::libpad.h not in the 4.7 zip"; find sdk47 | head -60 || true; exit 1; }
+          echo "4.7 header dir: $(dirname "$hdr47")"
+          rm -rf inc47 && mkdir inc47
+          cp -R "$(dirname "$hdr47")"/. inc47/
+          find inc47 -depth -name '*[A-Z]*' -print0 | while IFS= read -r -d '' p; do
+            b="$(basename "$p")"; lb="$(printf '%s' "$b" | tr 'A-Z' 'a-z')"
+            mv -n "$p" "$(dirname "$p")/$lb"
+          done
+          cp -Rn inc47/. "$dst"/
+          for h in libgpu.h libgte.h libetc.h libapi.h libcd.h libspu.h libsnd.h libpad.h sys/types.h; do
+            [ -e "$dst/$h" ] && echo "have $h" || { echo "missing $h"; miss=1; }
+          done
+          [ -z "${miss:-}" ]
+
       - name: Build the decomp (matching build)
         working-directory: games/spyro-1/spyro-1
         run: |
