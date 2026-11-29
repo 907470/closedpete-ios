@@ -19,7 +19,7 @@ on:
         required: true
       openpete_ref:
         description: Branch or tag of 907470/openpete to build
-        default: ios-port-oct
+        default: ios-port-nov
         required: true
       generated_run_id:
         description: Run id holding the <game>-generated artifact (blank = latest successful)

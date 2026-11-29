@@ -13,7 +13,7 @@ on:
     inputs:
       openpete_ref:
         description: Branch or tag of 907470/openpete to build
-        default: ios-port-oct
+        default: ios-port-nov
         required: true
       generated_run_id:
         description: Run id holding the spyro1-generated artifact (blank = latest successful)
