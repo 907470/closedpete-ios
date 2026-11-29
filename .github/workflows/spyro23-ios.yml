@@ -14,8 +14,8 @@ on:
       game:
         description: Which game to build
         type: choice
-        options: [spyro-2, spyro-3]
-        default: spyro-2
+        options: [both, spyro-2, spyro-3]
+        default: both
         required: true
       openpete_ref:
         description: Branch or tag of 907470/openpete to build
@@ -32,13 +32,17 @@ permissions:
 
 jobs:
   ios:
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJSON(inputs.game == 'both' && '["spyro-2","spyro-3"]' || format('["{0}"]', inputs.game)) }}
     runs-on: macos-15
     timeout-minutes: 120
     env:
       GH_TOKEN: ${{ github.token }}
       OPENPETE_NO_COMMITS: "1"
       MOLTENVK_VERSION: v1.4.2
-      GAME: ${{ inputs.game }}
+      GAME: ${{ matrix.game }}
     defaults:
       run:
         shell: bash -eo pipefail {0}
@@ -159,7 +163,7 @@ jobs:
       - name: Upload the unsigned .ipa (private artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.game }}-ios-ipa
+          name: ${{ matrix.game }}-ios-ipa
           path: OpenPete*-unsigned.ipa
           retention-days: 7
           if-no-files-found: error
@@ -168,7 +172,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.game }}-ios-logs
+          name: ${{ matrix.game }}-ios-logs
           path: |
             configure.log
             build.log
