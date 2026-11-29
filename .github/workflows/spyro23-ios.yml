@@ -92,8 +92,8 @@ jobs:
         run: |
           id="${{ inputs.generated_run_id }}"
           if [ -z "$id" ]; then
-            id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow spyro23-game-c.yml \
-                   --status success --limit 1 --json databaseId -q '.[0].databaseId')"
+            id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$GAME-generated" \
+                   --jq '[.artifacts[]|select(.expired==false)]|first|.workflow_run.id')"
           fi
           [ -n "$id" ] || { echo "::error::no successful game-C run found"; exit 1; }
           echo "using run $id"
