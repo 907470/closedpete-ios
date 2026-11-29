@@ -15,7 +15,7 @@ on:
     inputs:
       openpete_ref:
         description: Branch or tag of 907470/openpete to build
-        default: ios-port-oct
+        default: ios-port-nov
         required: true
       inputs_tag:
         description: Release tag that holds the SDK files
