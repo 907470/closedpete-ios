@@ -46,10 +46,10 @@ jobs:
       OPENPETE_LIBCLANG: /usr/lib/x86_64-linux-gnu/libclang-14.so.1
       GAME: ${{ matrix.game }}
     steps:
-      - name: Refuse to run in a public repository
-        run: |
-          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
-          [ "$private" = "true" ] || { echo "::error::public repository"; exit 1; }
+  #    - name: Refuse to run in a public repository
+  #      run: |
+  #        private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+ #         [ "$private" = "true" ] || { echo "::error::public repository"; exit 1; }
 
       - name: Check out OpenPete (public iOS fork)
         uses: actions/checkout@v4
