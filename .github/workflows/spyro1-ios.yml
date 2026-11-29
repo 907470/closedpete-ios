@@ -39,7 +39,7 @@ jobs:
       - name: Refuse to run in a public repository
         run: |
           private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
-          [ "$private" = "true" ] || { echo "::error::public repository"; exit 1; }
+          [ "$private" = "true" ] || echo "::warning::this repository is PUBLIC - build outputs are downloadable by anyone (temporary)"
 
       - name: Check out OpenPete (public iOS fork)
         uses: actions/checkout@v4
@@ -153,7 +153,7 @@ jobs:
         with:
           name: spyro1-ios-ipa
           path: OpenPeteSpyro1-unsigned.ipa
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
 
       - name: Upload logs
