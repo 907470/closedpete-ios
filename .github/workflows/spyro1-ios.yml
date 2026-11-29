@@ -56,6 +56,10 @@ jobs:
       - name: Submodules (engine deps + the decomp's headers)
         run: |
           git config core.hooksPath githooks
+          # PsyCross is a private fork: authenticate with a read-only token secret
+          if [ -n "${{ secrets.PSYCROSS_TOKEN }}" ]; then
+            git config submodule.third_party/PsyCross.url "https://x-access-token:${{ secrets.PSYCROSS_TOKEN }}@github.com/907470/psycross.git"
+          fi
           git submodule update --init --depth 1 -- \
             third_party/SDL third_party/glslang third_party/imgui \
             third_party/PsyCross games/spyro-1/spyro-1

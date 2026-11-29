@@ -51,6 +51,10 @@ jobs:
       - name: Decomp submodule (with maspsx)
         run: |
           git config core.hooksPath githooks
+          # PsyCross is a private fork: authenticate with a read-only token secret
+          if [ -n "${{ secrets.PSYCROSS_TOKEN }}" ]; then
+            git config submodule.third_party/PsyCross.url "https://x-access-token:${{ secrets.PSYCROSS_TOKEN }}@github.com/907470/psycross.git"
+          fi
           git submodule update --init --recursive --depth 1 -- games/spyro-1/spyro-1
           # PsyCross provides the PSYQ function signatures the manifest tools read.
           git submodule update --init --recursive --depth 1 -- third_party/PsyCross
