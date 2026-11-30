@@ -118,7 +118,7 @@ jobs:
         run: |
           APP="$(find build/ios-arm64 -type d -name 'openpete-spyro1.app' -path '*Release-iphoneos*' | head -1 || true)"
           [ -n "$APP" ] || { echo "::error::no app"; exit 1; }
-          SRC="$GITHUB_WORKSPACE/closedpete/assets/icon-source.png"
+          SRC="$GITHUB_WORKSPACE/closedpete/assets/icon-spyro-1.png"
           [ -f "$SRC" ] || { echo "::error::icon source missing"; exit 1; }
           for spec in "60 2" "60 3" "76 1" "76 2" "83.5 2"; do
             set -- $spec
