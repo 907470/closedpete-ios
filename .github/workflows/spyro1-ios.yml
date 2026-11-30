@@ -139,6 +139,23 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles:1 string AppIcon83.5x83.5" "$P"
           ls "$APP" | grep -i appicon
 
+      - name: Set the app version (increments with every change)
+        run: |
+          APP="$(find build/ios-arm64 -type d -name 'openpete-spyro1.app' -path '*Release-iphoneos*' | head -1 || true)"
+          [ -n "$APP" ] || { echo "::error::no app"; exit 1; }
+          count() {  # commits reachable from <repo>@<sha>, via the API's last page number
+            gh api -i "repos/$1/commits?sha=$2&per_page=1" 2>/dev/null \
+              | tr -d '\r' | grep -i '^link:' | grep -o 'page=[0-9]*>; rel="last"' | grep -o '[0-9]*' | head -1
+          }
+          OP="$(count 907470/openpete "$(git rev-parse HEAD)")" || true
+          CP="$(count "$GITHUB_REPOSITORY" "$(git -C closedpete rev-parse HEAD)")" || true
+          BUILD=$(( ${OP:-0} + ${CP:-0} ))
+          [ "$BUILD" -gt 0 ] || BUILD="$GITHUB_RUN_NUMBER"
+          echo "version 1.0.$BUILD (openpete=${OP:-?} closedpete=${CP:-?})"
+          P="$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.$BUILD" "$P"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$P"
+
       - name: Package unsigned .ipa
         run: |
           APP="$(find build/ios-arm64 -type d -name 'openpete-spyro1.app' -path '*Release-iphoneos*' | head -1 || true)"
