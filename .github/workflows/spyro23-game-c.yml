@@ -128,7 +128,7 @@ jobs:
 
       - name: Regenerate the recompiled game C
         run: |
-          bash scripts/regen-recomp.sh 2>&1 | tail -80
+          OPENPETE_SKIP_MANIFEST_EMIT=1 bash scripts/regen-recomp.sh 2>&1 | tail -80
           bash scripts/regen-manifest.sh 2>&1 | tail -40
           find "games/$GAME/generated" -type f | wc -l
           du -sh "games/$GAME/generated"
