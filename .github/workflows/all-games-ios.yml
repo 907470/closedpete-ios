@@ -1,0 +1,185 @@
+name: All three Spyro games in one app - build for iOS (arm64), test
+
+# A test build: Spyro 1, 2 and 3 in one app (OpenPete, bundle id
+# dev.907470.tyscorp.openpete.all), from the latest successful game-C runs of
+# both stage-1 workflows. OPENPETE_IOS_ALL_GAMES prelinks each game's code into
+# one object with its recompiled names made local (tools/ios_prelink_game.py
+# in openpete), since those names collide across games. The per-game
+# workflows are untouched.
+#
+# No PSYQ SDK and no disc are used here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      openpete_ref:
+        description: Branch or tag of 907470/openpete to build
+        default: ios-launcher
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OPENPETE_NO_COMMITS: "1"
+      MOLTENVK_VERSION: v1.4.2
+      GAMES: "spyro-1 spyro-2 spyro-3"
+      APPNAME: openpete-all
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - name: Refuse to run in a public repository
+        run: |
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          [ "$private" = "true" ] || echo "::warning::this repository is PUBLIC - build outputs are downloadable by anyone (temporary)"
+
+      - name: Check out OpenPete (public iOS fork)
+        uses: actions/checkout@v4
+        with:
+          repository: 907470/openpete
+          ref: ${{ inputs.openpete_ref }}
+          submodules: false
+
+      - name: Check out this private repo (app icon)
+        uses: actions/checkout@v4
+        with:
+          path: closedpete
+
+      - name: Submodules (engine deps + the decomp's headers)
+        run: |
+          git config core.hooksPath githooks
+          # PsyCross is a private fork: authenticate with a read-only token secret
+          if [ -n "${{ secrets.PSYCROSS_TOKEN }}" ]; then
+            git config submodule.third_party/PsyCross.url "https://x-access-token:${{ secrets.PSYCROSS_TOKEN }}@github.com/907470/psycross.git"
+          fi
+          git submodule update --init --depth 1 -- \
+            third_party/SDL third_party/glslang third_party/imgui \
+            third_party/PsyCross games/spyro-1/spyro-1 games/spyro-2/spyro-2 games/spyro-3/spyro-3
+          git submodule update --init --recursive --depth 1 -- third_party/PsyCross
+
+      - name: Host tools and Python
+        run: |
+          brew install cmake python glslang spirv-tools
+          PYBIN="$(brew --prefix python)/bin"
+          echo "$PYBIN" >> "$GITHUB_PATH"
+          /usr/bin/python3 -m pip install --user --quiet tomli || true
+          "$PYBIN/python3" -c "import tomllib; print('tomllib ok')"
+          xcodebuild -version
+
+      - name: MoltenVK iOS framework
+        run: |
+          mkdir -p mvk && cd mvk
+          gh release download "$MOLTENVK_VERSION" --repo KhronosGroup/MoltenVK --pattern '*ios*'
+          for t in *.tar; do tar xf "$t"; done
+          find . -path '*dynamic*ios-arm64/MoltenVK.framework' -type d | head -1
+
+      - name: Get the generated game C of all three (private artifacts)
+        run: |
+          for GAME in $GAMES; do
+            art="$GAME-generated"; [ "$GAME" = spyro-1 ] && art=spyro1-generated
+            id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$art&per_page=100" \
+                   --jq '[.artifacts[]|select(.expired==false)]|first|.workflow_run.id')"
+            [ -n "$id" ] && [ "$id" != null ] || { echo "::error::no unexpired $art artifact"; exit 1; }
+            echo "$GAME: run $id"
+            # gh refuses to extract onto files that already exist (manifest/).
+            rm -rf "$RUNNER_TEMP/gen" && mkdir -p "$RUNNER_TEMP/gen"
+            gh run download "$id" --repo "$GITHUB_REPOSITORY" --name "$art" --dir "$RUNNER_TEMP/gen"
+            cp -R "$RUNNER_TEMP/gen/." "games/$GAME/"
+            echo "$GAME: $(ls "games/$GAME/generated" | wc -l) generated files"
+          done
+
+      - name: Configure (iOS arm64)
+        run: |
+          MVK="$(find "$PWD/mvk" -path '*dynamic*ios-arm64/MoltenVK.framework' -type d | head -1)"
+          echo "MoltenVK framework: $MVK"
+          cmake --preset ios-arm64 \
+            -DOPENPETE_GAMES="spyro-1;spyro-2;spyro-3" \
+            -DOPENPETE_IOS_ALL_GAMES=ON \
+            -DOPENPETE_SKIP_DECOMP=ON \
+            -DOPENPETE_ROM_FREE_ICON=ON \
+            -DOPENPETE_MOLTENVK_FRAMEWORK="$MVK" 2>&1 | tee configure.log
+
+      - name: Build the all-games app
+        run: |
+          cmake --build build/ios-arm64 --config Release --target "$APPNAME" -- \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+
+      - name: Add the app icon (from this private repo)
+        run: |
+          APP="$(find build/ios-arm64 -type d -name "$APPNAME.app" -path '*Release-iphoneos*' | head -1 || true)"
+          [ -n "$APP" ] || { echo "::error::no app"; exit 1; }
+          SRC="$GITHUB_WORKSPACE/closedpete/assets/icon-source.png"
+          [ -f "$SRC" ] || { echo "::error::icon source missing"; exit 1; }
+          for spec in "60 2" "60 3" "76 1" "76 2" "83.5 2"; do
+            set -- $spec
+            px="$(python3 -c "print(int(round($1*$2)))")"
+            name="AppIcon$1x$1"; [ "$2" = "1" ] || name="$name@${2}x"
+            sips -z "$px" "$px" "$SRC" --out "$APP/$name.png" >/dev/null
+          done
+          P="$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons dict" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon dict" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName string AppIcon" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles array" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles:0 string AppIcon60x60" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad dict" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon dict" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles array" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles:0 string AppIcon76x76" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles:1 string AppIcon83.5x83.5" "$P"
+          ls "$APP" | grep -i appicon
+
+      - name: Set the app version (increments with every change)
+        run: |
+          APP="$(find build/ios-arm64 -type d -name "$APPNAME.app" -path '*Release-iphoneos*' | head -1 || true)"
+          [ -n "$APP" ] || { echo "::error::no app"; exit 1; }
+          count() {  # commits reachable from <repo>@<sha>, via the API's last page number
+            gh api -i "repos/$1/commits?sha=$2&per_page=1" 2>/dev/null \
+              | tr -d '\r' | grep -i '^link:' | grep -o 'page=[0-9]*>; rel="last"' | grep -o '[0-9]*' | head -1
+          }
+          OP="$(count 907470/openpete "$(git rev-parse HEAD)")" || true
+          CP="$(count "$GITHUB_REPOSITORY" "$(git -C closedpete rev-parse HEAD)")" || true
+          BUILD=$(( ${OP:-0} + ${CP:-0} ))
+          [ "$BUILD" -gt 0 ] || BUILD="$GITHUB_RUN_NUMBER"
+          echo "version 1.0.$BUILD (openpete=${OP:-?} closedpete=${CP:-?})"
+          P="$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.$BUILD" "$P"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$P"
+
+      - name: Package unsigned .ipa
+        run: |
+          APP="$(find build/ios-arm64 -type d -name "$APPNAME.app" -path '*Release-iphoneos*' | head -1 || true)"
+          [ -n "$APP" ] || { echo "::error::no app found"; exit 1; }
+          echo "app: $APP"
+          ls -la "$APP" "$APP/Frameworks" || true
+          /usr/libexec/PlistBuddy -c "Print" "$APP/Info.plist" | head -30
+          rm -rf ipa && mkdir -p ipa/Payload
+          cp -R "$APP" ipa/Payload/
+          # Unsigned on purpose: SideStore / LiveContainer re-sign on install.
+          (cd ipa && zip -qry ../OpenPeteAll-unsigned.ipa Payload)
+          ls -la OpenPeteAll-unsigned.ipa
+
+      - name: Upload the unsigned .ipa (private artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-games-ios-ipa
+          path: OpenPete*-unsigned.ipa
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-games-ios-logs
+          path: |
+            configure.log
+            build.log
+          if-no-files-found: ignore
