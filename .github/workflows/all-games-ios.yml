@@ -115,6 +115,8 @@ jobs:
         run: |
           APP="$(find build/ios-arm64 -type d -name "$APPNAME.app" -path '*Release-iphoneos*' | head -1 || true)"
           [ -n "$APP" ] || { echo "::error::no app"; exit 1; }
+          # openpete's own build already bundles the OpenPete mark (tools/gen_dist_icon.py --ios-dir).
+          if [ -f "$APP/AppIcon60x60@2x.png" ]; then echo "app icon already bundled"; exit 0; fi
           SRC="$GITHUB_WORKSPACE/closedpete/assets/icon-source.png"
           [ -f "$SRC" ] || { echo "::error::icon source missing"; exit 1; }
           for spec in "60 2" "60 3" "76 1" "76 2" "83.5 2"; do
