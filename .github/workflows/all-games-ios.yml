@@ -16,6 +16,10 @@ on:
         description: Branch or tag of 907470/openpete to build
         default: ios-launcher
         required: true
+      web_launcher:
+        description: Use the web start screen (WKWebView) instead of the UIKit one
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -102,6 +106,7 @@ jobs:
           cmake --preset ios-arm64 \
             -DOPENPETE_GAMES="spyro-1;spyro-2;spyro-3" \
             -DOPENPETE_IOS_ALL_GAMES=ON \
+            -DOPENPETE_IOS_WEB_LAUNCHER=${{ inputs.web_launcher && 'ON' || 'OFF' }} \
             -DOPENPETE_SKIP_DECOMP=ON \
             -DOPENPETE_ROM_FREE_ICON=ON \
             -DOPENPETE_MOLTENVK_FRAMEWORK="$MVK" 2>&1 | tee configure.log
