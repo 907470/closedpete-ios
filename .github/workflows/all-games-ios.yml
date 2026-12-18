@@ -14,7 +14,7 @@ on:
     inputs:
       openpete_ref:
         description: Branch or tag of 907470/openpete to build
-        default: ios-launcher
+        default: ios-merge-upstream
         required: true
       web_launcher:
         description: Use the web start screen (WKWebView) instead of the UIKit one
